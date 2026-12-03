@@ -1,5 +1,6 @@
 import json
 import subprocess
+from dataclasses import replace
 
 import pytest
 
@@ -60,6 +61,52 @@ async def test_update_and_remove(store):
     assert store.entries() == []
     with pytest.raises(KeyError):
         await store.remove(entry.id, removed_by="user")
+
+
+async def test_update_persists_commits_and_tells_listeners(store, tmp_path):
+    entry = await store.add("Old text", "claude", "conv-1")
+    calls = []
+    store.subscribe(lambda: calls.append(1))
+
+    updated = await store.update(entry.id, "  New   text ")
+    assert updated == replace(entry, text="New text")  # only the text changes, whitespace normalised
+    # A save that changes nothing in between does not get in the way of the next real one.
+    await store.update(entry.id, "New text")
+    newer = await store.update(entry.id, "Newer text")
+
+    assert store.entries() == [newer]
+    assert commits(store.directory) == ["Update memory 1 (user)", "Update memory 1 (user)", "Add memory 1 (claude)"]
+    assert calls == [1, 1]
+    reloaded = MemoryStore(tmp_path / "memory", max_entries=3, max_entry_length=40)
+    assert reloaded.entries() == [newer]
+
+
+async def test_update_with_the_same_text_changes_nothing(store):
+    entry = await store.add("Evening light at 40%", "claude", "conv-1")
+    saved = (store.directory / "memory.json").read_bytes()
+    calls = []
+    store.subscribe(lambda: calls.append(1))
+
+    # The second text differs only in the whitespace the store collapses.
+    for text in ("Evening light at 40%", "  Evening   light at 40% "):
+        assert await store.update(entry.id, text) == entry
+
+    assert store.entries() == [entry]
+    assert (store.directory / "memory.json").read_bytes() == saved
+    assert commits(store.directory) == ["Add memory 1 (claude)"]  # git refuses a commit without changes
+    assert calls == []
+
+
+async def test_update_refuses_an_unknown_id_and_a_text_outside_the_limits(store):
+    entry = await store.add("A fact", "user")
+    with pytest.raises(KeyError):
+        await store.update(entry.id + 1, "A fact")
+    with pytest.raises(MemoryLimitError, match="empty"):
+        await store.update(entry.id, "   ")
+    with pytest.raises(MemoryLimitError, match="limit is 40"):
+        await store.update(entry.id, "x" * 41)
+    assert store.entries() == [entry]
+    assert commits(store.directory) == ["Add memory 1 (user)"]
 
 
 async def test_ids_are_never_reused(store, tmp_path):
