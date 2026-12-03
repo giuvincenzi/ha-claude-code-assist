@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- Saving a memory entry without changing its text showed an error in the Memory tab. Now the
+  entry is simply left as it is.
+
 ## 0.3.1
 
 ### Fixed

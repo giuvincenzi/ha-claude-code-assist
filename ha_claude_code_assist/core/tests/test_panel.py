@@ -6,6 +6,7 @@ import pytest
 
 from ha_cca import attachments
 from ha_cca.config import parse_options
+from ha_cca.memory import MemoryStore
 from ha_cca.panel import Panel
 from ha_cca.prompt import DEFAULTS, SECTIONS
 from ha_cca.sessions import ClaudeSession, SessionRecord, SessionSettings
@@ -70,10 +71,10 @@ class FakeMemory:
         return lambda: None
 
 
-def make_panel(applied, sessions=None, transcripts=None):
+def make_panel(applied, sessions=None, transcripts=None, memory=None):
     def on_settings_changed(changes):
         applied.append(changes)
-    return Panel(sessions or FakeSessions(), FakeMemory(), FakeSettings(), transcripts=transcripts,
+    return Panel(sessions or FakeSessions(), memory or FakeMemory(), FakeSettings(), transcripts=transcripts,
                  on_settings_changed=on_settings_changed, status=dict)
 
 
@@ -251,3 +252,14 @@ async def test_send_nothing(tmp_path):
     panel = make_panel([], FakeSessions(root=tmp_path))
     answer = await ask(panel, {"type": "chat/send", "conversation_id": "c", "text": "  ", "attachments": []})
     assert answer["success"] is False and answer["error"] == "Write a message first."
+
+
+async def test_saving_a_memory_entry_without_changing_it_succeeds(tmp_path):
+    # The real store: Save on an entry opened with Edit and left as it was reaches git.
+    panel = make_panel([], memory=MemoryStore(tmp_path / "memory", max_entries=3, max_entry_length=40))
+    entry = (await ask(panel, {"type": "memory/add", "text": "Evening light at 40%"}))["result"]
+
+    answer = await ask(panel, {"type": "memory/update", "entry_id": entry["id"], "text": " Evening  light at 40%"})
+
+    assert answer == {"id": 1, "type": "result", "success": True, "result": entry}
+    assert (await ask(panel, {"type": "memory/list"}))["result"]["entries"] == [entry]

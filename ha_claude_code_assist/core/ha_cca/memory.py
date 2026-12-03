@@ -77,6 +77,9 @@ class MemoryStore:
         text = self._validate(text)
         async with self._lock:
             current = self._find(entry_id)
+            if text == current.text:
+                # Nothing to save: git refuses a commit without changes.
+                return current
             updated = MemoryEntry(**{**asdict(current), "text": text})
             await self._save([updated if e.id == entry_id else e for e in self._entries],
                              f"Update memory {entry_id} (user)")
