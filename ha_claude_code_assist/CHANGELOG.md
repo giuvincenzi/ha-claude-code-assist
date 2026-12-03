@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.2
+
 ### Fixed
 
 - Saving a memory entry without changing its text showed an error in the Memory tab. Now the
